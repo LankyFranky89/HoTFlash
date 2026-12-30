@@ -13,7 +13,7 @@ local FILTER = "HELPFUL|PLAYER" -- only yours
 local R, G, B = 0.2, 1, 0.3
 local BRIGHT, DIM = 1, 0.08
 
-ns.defaults = { target = true, party = true, raid = true, player = true, seconds = 6, size = 8, icons = true, iconSize = 18 }
+ns.defaults = { target = true, party = true, raid = true, player = true, seconds = 6, size = 8, glow = true, icons = true, iconSize = 18 }
 
 local function say(msg) print("|cff33ff55HoT Flash|r: " .. msg) end
 ns.Say = say
@@ -287,7 +287,7 @@ local function build(rec)
     box:SetEditModePreviewEnabled(false)
     box:SetUnit(rec.unit or "none")
     rec.box, rec.sides = box, {}
-    for side in pairs(SIDES) do
+    for side in pairs(ns.db.glow and SIDES or {}) do
         box:AddAuraSlot(side, FILTER, {
             candidateFilters = { includeSpellIDs = hotIDs },
             sortMethod = AuraContainerSortMethod.ExpirationOnly, -- the one that ends first
@@ -416,7 +416,7 @@ function ns.MakeGlow(holder)
     local inner = CreateFrame("Frame", nil, holder)
     inner:SetAllPoints(holder)
     inner:Hide()
-    for side in pairs(SIDES) do ns.PlainEdge(inner, side, 1) end
+    for side in pairs(ns.db.glow and SIDES or {}) do ns.PlainEdge(inner, side, 1) end
     local glow, points, ends = {}, ns.PulsePoints(ns.db.seconds), 0
     local function show()
         -- never darker than the edge that stays between the real pulses
@@ -456,6 +456,7 @@ local function endTest()
 end
 function ns.Test()
     endTest()
+    if not ns.db.glow then say("the glow is turned off in the options. Type /hf demo to see the icons.") return end
     local length = ns.db.seconds + 4
     for _, holder in ipairs(ns.RealHolders()) do
         local glow = ns.MakeGlow(holder)
