@@ -11,8 +11,8 @@ function ns.MakeOptions()
         s:SetValueChangedCallback(changed)
         return s
     end
-    local function tick(key, name, tip)
-        Settings.CreateCheckbox(category, setting(key, name, ns.ShowHide), tip)
+    local function tick(key, name, tip, changed)
+        Settings.CreateCheckbox(category, setting(key, name, changed or ns.ShowHide), tip)
     end
     local function slider(key, name, low, high, unit, tip)
         local o = Settings.CreateSliderOptions(low, high, 1)
@@ -26,6 +26,8 @@ function ns.MakeOptions()
     tick("player", "Glow on Yourself", "Your own frame glows while your HoT is on you.")
     slider("seconds", "Start Pulsing At", 3, 12, " sec", "The glow is steady until this many seconds are left. Then it pulses, faster and faster.")
     slider("size", "Glow Size", 4, 14, "", "How far the glow reaches in from the edge of the frame.")
+    tick("icons", "Show HoT Icons", "Shows an icon for each of your HoTs in the bottom right corner of the frame, with the seconds left above it.", ns.Rebuild)
+    slider("iconSize", "HoT Icon Size", 12, 30, "", "Icons on raid frames are a bit smaller than this.")
     layout:AddInitializer(CreateSettingsButtonInitializer("Example", "Test the Glow", ns.Test,
         "Shows the glow with a made-up HoT on the frames you can see now. Also: /hf test", true))
 

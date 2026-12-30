@@ -9,4 +9,5 @@
 
 HoTFlash.lua
 Demo.lua
+Lab.lua
 Options.lua

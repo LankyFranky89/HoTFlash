@@ -13,7 +13,7 @@ local FILTER = "HELPFUL|PLAYER" -- only yours
 local R, G, B = 0.2, 1, 0.3
 local BRIGHT, DIM = 1, 0.08
 
-ns.defaults = { target = true, party = true, raid = true, player = true, seconds = 6, size = 8 }
+ns.defaults = { target = true, party = true, raid = true, player = true, seconds = 6, size = 8, icons = true, iconSize = 18 }
 
 local function say(msg) print("|cff33ff55HoT Flash|r: " .. msg) end
 ns.Say = say
@@ -46,6 +46,9 @@ local function useIDs()
     for _, c in ipairs(containers) do
         for side in pairs(c.sides) do
             pcall(c.box.SetAuraSlotCandidateFilters, c.box, side, { includeSpellIDs = hotIDs })
+        end
+        if c.iconBox then
+            pcall(c.iconBox.SetAuraGroupCandidateFilters, c.iconBox, "hots", { includeSpellIDs = hotIDs })
         end
     end
 end
@@ -139,6 +142,31 @@ local SIDES = {
     RIGHT  = { "TOPRIGHT",   "RIGHT", ("R\n"):rep(9) .. "R" },
 }
 
+-- The same look made of plain textures: a thin line and a fade inwards.
+function ns.PlainEdge(parent, side, strength)
+    local size = ns.db.size
+    local flat = side == "TOP" or side == "BOTTOM"
+    for part = 1, 2 do
+        local t = parent:CreateTexture(nil, "ARTWORK", nil, part)
+        t:SetTexture("Interface\\Buttons\\WHITE8X8")
+        local thick = part == 1 and size or 2
+        if flat then
+            t:SetPoint(side .. "LEFT"); t:SetPoint(side .. "RIGHT")
+            t:SetHeight(thick)
+        else
+            t:SetPoint("TOP" .. side); t:SetPoint("BOTTOM" .. side)
+            t:SetWidth(thick)
+        end
+        if part == 2 then
+            t:SetVertexColor(R, G, B, strength)
+        else
+            local on, off = CreateColor(R, G, B, strength * 0.8), CreateColor(R, G, B, 0)
+            if flat then t:SetGradient("VERTICAL", side == "TOP" and off or on, side == "TOP" and on or off)
+            else t:SetGradient("HORIZONTAL", side == "LEFT" and on or off, side == "LEFT" and off or on) end
+        end
+    end
+end
+
 local function paint(owner, area, side)
     local info, size = SIDES[side], ns.db.size
     local flat = side == "TOP" or side == "BOTTOM"
@@ -150,19 +178,8 @@ local function paint(owner, area, side)
     cut:SetAllPoints(area)
     cut:EnableMouse(false)
 
-    -- a faint strip that stays between the pulses
-    local base = cut:CreateTexture(nil, "ARTWORK")
-    base:SetTexture("Interface\\Buttons\\WHITE8X8")
-    local on, off = CreateColor(R, G, B, 0.3), CreateColor(R, G, B, 0)
-    if flat then
-        base:SetPoint(side .. "LEFT"); base:SetPoint(side .. "RIGHT")
-        base:SetHeight(size)
-        base:SetGradient("VERTICAL", side == "TOP" and off or on, side == "TOP" and on or off)
-    else
-        base:SetPoint("TOP" .. side); base:SetPoint("BOTTOM" .. side)
-        base:SetWidth(size)
-        base:SetGradient("HORIZONTAL", side == "LEFT" and on or off, side == "LEFT" and off or on)
-    end
+    -- a dimmer edge of plain textures that stays between the pulses
+    ns.PlainEdge(cut, side, 0.5)
 
     local text = cut:CreateFontString(nil, "OVERLAY")
     -- the side letters are 8 times as tall as they are wide
@@ -192,6 +209,63 @@ local function makeBinding(side, curve)
     b:SetTextColorCurve(curve, Enum.DurationTextBindingProperty.RemainingDuration)
     b:SetUpdateInterval(0.03)
     return b
+end
+
+-- ---------------------------------------------------------------- icons
+-- One icon per HoT with the seconds left above it. Also used by the demo.
+function ns.IconSize(group)
+    return group == "raid" and math.floor(ns.db.iconSize * 0.8 + 0.5) or ns.db.iconSize
+end
+
+function ns.DressIcon(f, size)
+    local textSize = math.max(8, math.floor(size * 0.62 + 0.5))
+    f:SetSize(size, size + textSize)
+    local edge = f:CreateTexture(nil, "BACKGROUND")
+    edge:SetPoint("BOTTOMLEFT"); edge:SetPoint("BOTTOMRIGHT")
+    edge:SetHeight(size)
+    edge:SetColorTexture(0, 0, 0, 1)
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("BOTTOMLEFT", 1, 1)
+    icon:SetSize(size - 2, size - 2)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local time = f:CreateFontString(nil, "OVERLAY")
+    time:SetFont(STANDARD_TEXT_FONT, textSize, "OUTLINE")
+    time:SetPoint("BOTTOM", f, "BOTTOM", 1, size)
+    time:SetTextColor(1, 1, 1)
+    return icon, time
+end
+
+local function secondsFormatter()
+    local f = C_StringUtil.CreateNumericRuleFormatter()
+    f:SetBreakpoints({ { threshold = 0, step = 1, rounding = Enum.NumericRuleFormatRounding.Up, format = "%.0f" } })
+    return f
+end
+
+-- The game picks, sorts and updates these itself, so they are exact in combat too.
+local function buildIcons(rec, holder)
+    local size = ns.IconSize(rec.group)
+    local box = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
+    box:SetSize(1, 1)
+    box:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -2, 2)
+    box:SetFrameLevel(holder:GetFrameLevel() + 8) -- above the glow
+    box:EnableMouse(false)
+    box:SetEditModePreviewEnabled(false)
+    box:SetUnit(rec.unit or "none")
+    box:AddAuraGroup("hots", FILTER, {
+        maxFrameCount = 4,
+        candidateFilters = { includeSpellIDs = hotIDs },
+        sortMethod = AuraContainerSortMethod.ExpirationOnly, -- the one that ends first is on the left
+        layout = { elementSpacing = 2 },
+        initializeFrame = function(b)
+            b:EnableMouse(false)
+            try("The HoT icons", function()
+                local icon, time = ns.DressIcon(b, size)
+                b:SetIcon(icon)
+                b:SetDurationText(time, { textFormatter = secondsFormatter() })
+            end)
+        end,
+    })
+    rec.iconBox = box
 end
 
 -- ---------------------------------------------------------------- frames
@@ -229,6 +303,7 @@ local function build(rec)
         rec.sides[side] = true
     end
     containers[#containers + 1] = rec
+    if ns.db.icons then try("Adding the HoT icons", buildIcons, rec, holder) end
     holder:SetShown(ns.db[rec.group] and true or false)
 end
 
@@ -238,6 +313,7 @@ local function follow(rec)
     if unit == rec.unit then return end
     rec.unit = unit
     if rec.box then pcall(rec.box.SetUnit, rec.box, unit or "none") end
+    if rec.iconBox then pcall(rec.iconBox.SetUnit, rec.iconBox, unit or "none") end
 end
 
 local function attach(f, group, area)
@@ -287,6 +363,7 @@ local function lookAgain(match)
     for _, rec in pairs(attached) do
         if rec.box and rec.unit and (not match or rec.unit == match) then
             pcall(rec.box.UpdateAllAuras, rec.box)
+            if rec.iconBox then pcall(rec.iconBox.UpdateAllAuras, rec.iconBox) end
         end
     end
 end
@@ -310,8 +387,9 @@ function ns.Rebuild()
         wipe(containers)
         for _, rec in pairs(attached) do
             if rec.box then pcall(rec.box.SetUnit, rec.box, "none") end
+            if rec.iconBox then pcall(rec.iconBox.SetUnit, rec.iconBox, "none") end
             if rec.holder then rec.holder:Hide() end
-            rec.box, rec.holder = nil, nil
+            rec.box, rec.iconBox, rec.holder = nil, nil, nil
             try("Adding the glow to a frame", build, rec)
         end
         ns.RefreshDemo()
@@ -320,33 +398,38 @@ end
 
 -- ---------------------------------------------------------------- test
 -- The same glow on the frames you can see now, with a made-up HoT.
--- A glow with a made-up HoT, for the test and the demo.
-function ns.MakeGlow(holder)
-    curve = curve or makeCurve()
-    local glow = { bindings = {}, parts = {} }
-    for side in pairs(SIDES) do
-        try("The pretend glow", function()
-            local inner = CreateFrame("Frame", nil, holder)
-            inner:SetAllPoints(holder)
-            inner:Hide()
-            local b = makeBinding(side, curve)
-            b:SetFontString(paint(inner, inner, side))
-            glow.bindings[#glow.bindings + 1] = b
-            glow.parts[#glow.parts + 1] = inner
-        end)
-    end
-    function glow:Start(from, length)
-        local time = C_DurationUtil.CreateDuration()
-        time:SetTimeFromStart(from, length)
-        for i, b in ipairs(self.bindings) do
-            b:SetDuration(time)
-            b:Enable()
-            self.parts[i]:Show()
+-- A glow with a made-up HoT, for the test and the demo. Nothing is hidden here, so it is
+-- drawn with plain textures and follows the same curve as the real one.
+function ns.Brightness(left, points)
+    if left >= points[1][1] then return points[1][2] end
+    for i = 2, #points do
+        local a, b = points[i - 1], points[i]
+        if left >= b[1] then
+            local t = (1 - math.cos((left - b[1]) / (a[1] - b[1]) * math.pi)) / 2
+            return b[2] + (a[2] - b[2]) * t
         end
     end
-    function glow:Stop()
-        for i, b in ipairs(self.bindings) do b:Disable(); self.parts[i]:Hide() end
+    return points[#points][2]
+end
+
+function ns.MakeGlow(holder)
+    local inner = CreateFrame("Frame", nil, holder)
+    inner:SetAllPoints(holder)
+    inner:Hide()
+    for side in pairs(SIDES) do ns.PlainEdge(inner, side, 1) end
+    local glow, points, ends = {}, ns.PulsePoints(ns.db.seconds), 0
+    local function show()
+        -- never darker than the edge that stays between the real pulses
+        inner:SetAlpha(math.max(0.3, ns.Brightness(math.max(0, ends - GetTime()), points)))
     end
+    inner:SetScript("OnUpdate", show)
+    function glow:Start(from, length)
+        ends = from + length
+        show()
+        inner:Show()
+    end
+    function glow:SetEnd(time) ends = time end
+    function glow:Stop() inner:Hide() end
     return glow
 end
 
@@ -359,6 +442,7 @@ function ns.RealHolders()
             holder:SetAllPoints(rec.area)
             holder:SetFrameLevel(math.min(f:GetFrameLevel() + 15, 9999))
             holder:EnableMouse(false)
+            holder.group = rec.group
             list[#list + 1] = holder
         end
     end
@@ -403,6 +487,8 @@ function ns.Status()
     for what, err in pairs(errors) do say("error in " .. what .. ": " .. err) end
 end
 
+ns.Paint, ns.MakeBinding, ns.FONT, ns.Errors = paint, makeBinding, FONT, errors
+
 -- ---------------------------------------------------------------- start
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
@@ -443,6 +529,7 @@ SlashCmdList.HOTFLASH = function(msg)
     msg = (msg or ""):lower():trim()
     if msg == "test" then ns.Test()
     elseif msg == "demo" then ns.ToggleDemo()
+    elseif msg == "lab" then ns.Lab()
     elseif msg == "check" then ns.Status()
     elseif InCombatLockdown() then say("The options open after the fight.")
     elseif ns.category then Settings.OpenToCategory(ns.category:GetID())

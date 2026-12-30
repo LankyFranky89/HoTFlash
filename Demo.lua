@@ -8,35 +8,67 @@ local PEOPLE = {
     { "Shieldon", "PALADIN" }, { "Zapp", "SHAMAN" }, { "Sneakers", "ROGUE" }, { "Icey", "MAGE" }, { "Prayrie", "PRIEST" },
     { "Smashley", "WARRIOR" }, { "Impson", "WARLOCK" }, { "Arrowyn", "HUNTER" }, { "Leafy", "DRUID" }, { "Renewton", "PRIEST" },
 }
-local LENGTHS = { 12, 15, 21 } -- how long the pretend HoTs last
+-- pretend HoTs: picture and length in seconds
+local HOTS = {
+    { "Interface\\Icons\\Spell_Nature_Rejuvenation", 12 },
+    { "Interface\\Icons\\Spell_Nature_ResistNature", 21 }, -- Regrowth
+    { "Interface\\Icons\\Spell_Holy_Renew", 15 },
+}
 
 local panel, running
 local plays = {} -- everything that glows in the demo
 
--- Each one has its own HoT length, pause and starting point, so they are never in step.
-local function add(holder, box, i)
-    plays[#plays + 1] = {
-        glow = ns.MakeGlow(holder), holder = holder, box = box,
-        length = LENGTHS[i % 3 + 1], pause = 2 + i % 4,
-        offset = (i * 7.3) % 20,
-        never = box and i % 7 == 0, -- a few people never get a HoT
-    }
+-- Each one has its own HoTs, pauses and starting points, so they are never in step.
+local function add(holder, box, group, i)
+    local p = { glow = ns.MakeGlow(holder), holder = holder, box = box, hots = {}, icons = {} }
+    if not box or i % 7 ~= 0 then -- a few people never get a HoT
+        local which = i % 3 + 1
+        p.hots[1] = { HOTS[which][1], HOTS[which][2], 2 + i % 4, (i * 7.3) % 20 }
+        if i % 2 == 0 then -- every other one has a second HoT
+            local other = which == 2 and 1 or 2
+            p.hots[2] = { HOTS[other][1], HOTS[other][2], 4 + i % 3, (i * 11.9) % 25 }
+        end
+    end
+    if ns.db.icons then
+        local size = ns.IconSize(group)
+        for n = 1, #p.hots do
+            local f = CreateFrame("Frame", nil, holder)
+            f:SetFrameLevel(holder:GetFrameLevel() + 8)
+            f:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -2 - (n - 1) * (size + 2), 2)
+            f.icon, f.time = ns.DressIcon(f, size)
+            f:Hide()
+            p.icons[n] = f
+        end
+    end
+    plays[#plays + 1] = p
 end
 
 local function update(now)
     for _, p in ipairs(plays) do
-        local at = (now - p.start + p.offset) % (p.length + p.pause)
-        local on = at < p.length and not p.never
-        if on and not p.on then p.glow:Start(now - at, p.length)
-        elseif p.on and not on then p.glow:Stop() end
-        p.on = on
-        if p.box then
-            local health
-            if p.never then health = 0.95
-            elseif on then health = 0.45 + 0.5 * at / p.length               -- healing up
-            else health = 0.95 - 0.5 * (at - p.length) / p.pause end         -- getting hit
-            p.box.bar:SetValue(health)
-            p.box.time:SetText(on and ("%d"):format(math.ceil(p.length - at)) or "")
+        local on = {}
+        for _, hot in ipairs(p.hots) do
+            local at = (now - p.start + hot[4]) % (hot[2] + hot[3])
+            if at < hot[2] then on[#on + 1] = { hot[1], hot[2] - at } end
+        end
+        table.sort(on, function(a, b) return a[2] < b[2] end) -- the one that ends first leads
+        if on[1] then
+            p.glow:SetEnd(now + on[1][2])
+            if not p.on then p.glow:Start(now, on[1][2]) end
+        elseif p.on then p.glow:Stop() end
+        p.on = on[1] ~= nil
+        for n, f in ipairs(p.icons) do
+            local hot = on[#on - n + 1] -- the first icon frame is the one furthest right
+            f:SetShown(hot ~= nil)
+            if hot then
+                f.icon:SetTexture(hot[1])
+                f.time:SetText(("%d"):format(math.ceil(hot[2])))
+            end
+        end
+        if p.box then -- health goes up with a HoT and down without
+            local step = #p.hots == 0 and 0 or (#on * 0.05 - (on[1] and 0 or 0.12)) * (now - (p.last or now))
+            p.health = math.min(0.95, math.max(0.3, (p.health or 0.8) + step))
+            p.last = now
+            p.box.bar:SetValue(p.health)
         end
     end
 end
@@ -56,12 +88,9 @@ local function makeBox(i, w, h)
     bar:SetStatusBarColor(c.r * 0.7, c.g * 0.7, c.b * 0.7)
     local name = bar:CreateFontString(nil, "OVERLAY")
     name:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
-    name:SetPoint("TOP", 0, -8)
+    name:SetPoint("TOPLEFT", 5, -5)
     name:SetText(who[1])
-    local time = bar:CreateFontString(nil, "OVERLAY")
-    time:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
-    time:SetPoint("BOTTOM", 0, 7)
-    b.bar, b.time = bar, time
+    b.bar = bar
     return b
 end
 
@@ -130,10 +159,10 @@ local function fill()
         local holder = CreateFrame("Frame", nil, box)
         holder:SetAllPoints(box)
         holder:SetFrameLevel(box:GetFrameLevel() + 5)
-        add(holder, box, i)
+        add(holder, box, i <= 5 and "party" or "raid", i)
     end
     local n = 0
-    for _, holder in ipairs(ns.RealHolders()) do n = n + 1; add(holder, nil, n) end
+    for _, holder in ipairs(ns.RealHolders()) do n = n + 1; add(holder, nil, holder.group, n) end
     local now = GetTime()
     for _, p in ipairs(plays) do p.start = now end
     update(now)
