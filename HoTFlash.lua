@@ -296,6 +296,7 @@ function ns.ShowHide()
     for _, rec in pairs(attached) do
         if rec.holder then rec.holder:SetShown(ns.db[rec.group] and true or false) end
     end
+    ns.RefreshDemo()
 end
 
 local rebuildAsked
@@ -313,47 +314,76 @@ function ns.Rebuild()
             rec.box, rec.holder = nil, nil
             try("Adding the glow to a frame", build, rec)
         end
+        ns.RefreshDemo()
     end)
 end
 
 -- ---------------------------------------------------------------- test
 -- The same glow on the frames you can see now, with a made-up HoT.
-local tests = {}
-function ns.Test()
-    for _, t in ipairs(tests) do t.holder:Hide(); for _, b in ipairs(t.bindings) do b:Disable() end end
-    wipe(tests)
-    local length = ns.db.seconds + 4
-    local n = 0
-    for f, rec in pairs(attached) do
-        if f:IsVisible() and ns.db[rec.group] then
-            local t = { bindings = {} }
-            t.holder = CreateFrame("Frame", nil, f)
-            t.holder:SetAllPoints(rec.area)
-            t.holder:SetFrameLevel(math.min(f:GetFrameLevel() + 15, 9999))
-            t.holder:EnableMouse(false)
-            tests[#tests + 1] = t
-            local time = C_DurationUtil.CreateDuration()
-            time:SetTimeFromStart(GetTime(), length)
-            for side in pairs(SIDES) do
-                try("The test", function()
-                    local b = makeBinding(side, curve or makeCurve())
-                    b:SetFontString(paint(t.holder, t.holder, side))
-                    b:SetDuration(time)
-                    b:Enable()
-                    t.bindings[#t.bindings + 1] = b
-                end)
-            end
-            n = n + 1
+-- A glow with a made-up HoT, for the test and the demo.
+function ns.MakeGlow(holder)
+    curve = curve or makeCurve()
+    local glow = { bindings = {}, parts = {} }
+    for side in pairs(SIDES) do
+        try("The pretend glow", function()
+            local inner = CreateFrame("Frame", nil, holder)
+            inner:SetAllPoints(holder)
+            inner:Hide()
+            local b = makeBinding(side, curve)
+            b:SetFontString(paint(inner, inner, side))
+            glow.bindings[#glow.bindings + 1] = b
+            glow.parts[#glow.parts + 1] = inner
+        end)
+    end
+    function glow:Start(from, length)
+        local time = C_DurationUtil.CreateDuration()
+        time:SetTimeFromStart(from, length)
+        for i, b in ipairs(self.bindings) do
+            b:SetDuration(time)
+            b:Enable()
+            self.parts[i]:Show()
         end
     end
-    local mine = tests[1]
+    function glow:Stop()
+        for i, b in ipairs(self.bindings) do b:Disable(); self.parts[i]:Hide() end
+    end
+    return glow
+end
+
+-- A new frame on top of every unit frame on screen that is ticked in the options.
+function ns.RealHolders()
+    local list = {}
+    for f, rec in pairs(attached) do
+        if f:IsVisible() and ns.db[rec.group] then
+            local holder = CreateFrame("Frame", nil, f)
+            holder:SetAllPoints(rec.area)
+            holder:SetFrameLevel(math.min(f:GetFrameLevel() + 15, 9999))
+            holder:EnableMouse(false)
+            list[#list + 1] = holder
+        end
+    end
+    return list
+end
+
+local tests = {}
+local function endTest()
+    for _, glow in ipairs(tests) do glow:Stop() end
+    wipe(tests)
+end
+function ns.Test()
+    endTest()
+    local length = ns.db.seconds + 4
+    for _, holder in ipairs(ns.RealHolders()) do
+        local glow = ns.MakeGlow(holder)
+        glow:Start(GetTime(), length)
+        tests[#tests + 1] = glow
+    end
+    local n, mine = #tests, tests[1]
+    if n == 0 then say("No frames to test on. Target yourself and try again, or type /hf demo.") return end
     C_Timer.After(length, function()
-        if mine ~= tests[1] then return end -- another test has started
-        for _, t in ipairs(tests) do t.holder:Hide(); for _, b in ipairs(t.bindings) do b:Disable() end end
-        wipe(tests)
+        if mine == tests[1] then endTest() end -- otherwise another test has started
     end)
-    if n == 0 then say("No frames to test on. Target yourself and try again.")
-    else say(("Testing on %d frame%s: %d seconds steady, then the pulse."):format(n, n == 1 and "" or "s", 4)) end
+    say(("Testing on %d frame%s: %d seconds steady, then the pulse."):format(n, n == 1 and "" or "s", 4))
 end
 
 function ns.Status()
@@ -412,6 +442,7 @@ SLASH_HOTFLASH1, SLASH_HOTFLASH2 = "/hotflash", "/hf"
 SlashCmdList.HOTFLASH = function(msg)
     msg = (msg or ""):lower():trim()
     if msg == "test" then ns.Test()
+    elseif msg == "demo" then ns.ToggleDemo()
     elseif msg == "check" then ns.Status()
     elseif InCombatLockdown() then say("The options open after the fight.")
     elseif ns.category then Settings.OpenToCategory(ns.category:GetID())

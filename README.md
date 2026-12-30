@@ -6,4 +6,5 @@ Works on the target, focus, party, raid and player frames, for Nu-Perl, Frankens
 
 - `/hotflash` or `/hf` opens the settings
 - `/hf test` shows the glow with a pretend HoT
+- `/hf demo` turns a demo with a pretend party and raid on or off
 - `/hf check` lists the frames and HoTs it found

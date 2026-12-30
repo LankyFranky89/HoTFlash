@@ -29,5 +29,8 @@ function ns.MakeOptions()
     layout:AddInitializer(CreateSettingsButtonInitializer("Example", "Test the Glow", ns.Test,
         "Shows the glow with a made-up HoT on the frames you can see now. Also: /hf test", true))
 
+    layout:AddInitializer(CreateSettingsButtonInitializer("Demo Mode", "Start or Stop", ns.ToggleDemo,
+        "Shows a pretend party and raid with pretend HoTs, and the glow on your real frames. Stops when a fight starts. Also: /hf demo", true))
+
     Settings.RegisterAddOnCategory(category)
 end
