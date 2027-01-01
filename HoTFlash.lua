@@ -184,7 +184,8 @@ local function paint(owner, area, side)
     local text = cut:CreateFontString(nil, "OVERLAY")
     -- the side letters are 8 times as tall as they are wide
     if text:SetFont(FONT, flat and size or size * 8, "") == false then
-        error("the glow font did not load")
+        errors["The pulse"] = "the glow font did not load, so the edge stays steady" -- see /hf check
+        return nil
     end
     text:SetPoint(info[1])
     text:SetJustifyH(info[2])
@@ -242,11 +243,29 @@ local function secondsFormatter()
 end
 
 -- The game picks, sorts and updates these itself, so they are exact in combat too.
+-- Blizzard's raid-style frames already show your HoTs as small icons without a number, and an
+-- addon can't turn those off without breaking them in combat. There only the seconds are shown,
+-- next to Blizzard's icons. Returns the icon size, the corner, and how far in from it.
+local function blizzardIcons(f)
+    local size = f.GetBuffAuraSize and f:GetBuffAuraSize() or 11
+    local layout = f.GetAuraOrganizationType and f:GetAuraOrganizationType()
+    if layout == Enum.RaidAuraOrganizationType.BuffsTopDebuffsBottom then
+        return size, "TOPRIGHT", -3, -3 - size -- icons along the top: the seconds go under them
+    end
+    local bar = f.GetPowerBarUsedHeight and f:GetPowerBarUsedHeight() or 0
+    return size, "BOTTOMRIGHT", -3, 2 + bar + size
+end
+
+local function layoutKey(rec)
+    return rec.compact and strjoin(" ", tostringall(blizzardIcons(rec.frame))) or nil
+end
+
 local function buildIcons(rec, holder)
-    local size = ns.IconSize(rec.group)
+    local size, corner, x, y = ns.IconSize(rec.group), "BOTTOMRIGHT", -2, 2
+    if rec.compact then size, corner, x, y = blizzardIcons(rec.frame) end
     local box = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
     box:SetSize(1, 1)
-    box:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -2, 2)
+    box:SetPoint(corner, holder, corner, x, y)
     box:SetFrameLevel(holder:GetFrameLevel() + 8) -- above the glow
     box:EnableMouse(false)
     box:SetEditModePreviewEnabled(false)
@@ -255,12 +274,22 @@ local function buildIcons(rec, holder)
         maxFrameCount = 4,
         candidateFilters = { includeSpellIDs = hotIDs },
         sortMethod = AuraContainerSortMethod.ExpirationOnly, -- the one that ends first is on the left
-        layout = { elementSpacing = 2 },
+        layout = { elementSpacing = rec.compact and 1 or 2 },
         initializeFrame = function(b)
             b:EnableMouse(false)
             try("The HoT icons", function()
-                local icon, time = ns.DressIcon(b, size)
-                b:SetIcon(icon)
+                local icon, time
+                if rec.compact then
+                    local textSize = math.max(9, math.floor(size * 0.85 + 0.5))
+                    b:SetSize(math.max(size, textSize * 1.25), textSize)
+                    time = b:CreateFontString(nil, "OVERLAY")
+                    time:SetFont(STANDARD_TEXT_FONT, textSize, "OUTLINE")
+                    time:SetPoint("CENTER")
+                    time:SetTextColor(1, 1, 1)
+                else
+                    icon, time = ns.DressIcon(b, size)
+                    b:SetIcon(icon)
+                end
                 b:SetDurationText(time, { textFormatter = secondsFormatter() })
             end)
         end,
@@ -274,6 +303,7 @@ ns.attached = attached
 local curve, dirty
 
 local function build(rec)
+    rec.layoutKey = layoutKey(rec)
     curve = curve or makeCurve()
     local f = rec.frame
     local holder = CreateFrame("Frame", nil, f)
@@ -296,7 +326,8 @@ local function build(rec)
                 b:SetPoint("CENTER", box, "CENTER")
                 b:EnableMouse(false)
                 try("The glow", function()
-                    b:SetDurationText(paint(b, box, side), { binding = makeBinding(side, curve) })
+                    local text = paint(b, box, side)
+                    if text then b:SetDurationText(text, { binding = makeBinding(side, curve) }) end
                 end)
             end,
         })
@@ -316,13 +347,40 @@ local function follow(rec)
     if rec.iconBox then pcall(rec.iconBox.SetUnit, rec.iconBox, unit or "none") end
 end
 
-local function attach(f, group, area)
-    if not f or attached[f] or (f.IsForbidden and f:IsForbidden()) then return end
-    local rec = { frame = f, group = group, area = area or f }
+local function unbuild(rec)
+    for i = #containers, 1, -1 do if containers[i] == rec then table.remove(containers, i) end end
+    if rec.box then pcall(rec.box.SetUnit, rec.box, "none") end
+    if rec.iconBox then pcall(rec.iconBox.SetUnit, rec.iconBox, "none") end
+    if rec.holder then rec.holder:Hide() end
+    rec.box, rec.iconBox, rec.holder = nil, nil, nil
+end
+
+local function attach(f, group, area, compact)
+    if f and attached[f] then
+        local rec = attached[f]
+        follow(rec)
+        if rec.compact and rec.holder and rec.layoutKey ~= layoutKey(rec) then -- resized in Edit Mode
+            unbuild(rec)
+            try("Adding the glow to a frame", build, rec)
+        end
+        return
+    end
+    if not f or (f.IsForbidden and f:IsForbidden()) then return end
+    local rec = { frame = f, group = group, area = area or f, compact = compact }
     attached[f] = rec
     follow(rec)
     try("Adding the glow to a frame", build, rec)
-    f:HookScript("OnAttributeChanged", function(_, name) if name == "unit" then follow(rec) end end)
+    -- Blizzard's raid-style frames need that script for themselves; see the hook below
+    if not compact then
+        f:HookScript("OnAttributeChanged", function(_, name) if name == "unit" then follow(rec) end end)
+    end
+end
+
+if CompactUnitFrame_SetUnit then
+    hooksecurefunc("CompactUnitFrame_SetUnit", function(f)
+        local rec = attached[f]
+        if rec then follow(rec) end
+    end)
 end
 
 local function findFrames()
@@ -345,10 +403,10 @@ local function findFrames()
         local m = PartyFrame and PartyFrame["MemberFrame" .. i]
         attach(m, "party", m and m.Texture)
     end
-    for i = 1, 5 do attach(_G["CompactPartyFrameMember" .. i], "party") end
-    for i = 1, 40 do attach(_G["CompactRaidFrame" .. i], "raid") end
+    for i = 1, 5 do attach(_G["CompactPartyFrameMember" .. i], "party", nil, true) end
+    for i = 1, 40 do attach(_G["CompactRaidFrame" .. i], "raid", nil, true) end
     for i = 1, 8 do
-        for n = 1, 5 do attach(_G["CompactRaidGroup" .. i .. "Member" .. n], "raid") end
+        for n = 1, 5 do attach(_G["CompactRaidGroup" .. i .. "Member" .. n], "raid", nil, true) end
     end
 end
 
@@ -384,12 +442,8 @@ function ns.Rebuild()
         rebuildAsked = false
         if InCombatLockdown() then ns.rebuildLater = true return end
         curve = nil
-        wipe(containers)
         for _, rec in pairs(attached) do
-            if rec.box then pcall(rec.box.SetUnit, rec.box, "none") end
-            if rec.iconBox then pcall(rec.iconBox.SetUnit, rec.iconBox, "none") end
-            if rec.holder then rec.holder:Hide() end
-            rec.box, rec.iconBox, rec.holder = nil, nil, nil
+            unbuild(rec)
             try("Adding the glow to a frame", build, rec)
         end
         ns.RefreshDemo()
@@ -442,7 +496,7 @@ function ns.RealHolders()
             holder:SetAllPoints(rec.area)
             holder:SetFrameLevel(math.min(f:GetFrameLevel() + 15, 9999))
             holder:EnableMouse(false)
-            holder.group = rec.group
+            holder.group, holder.compact = rec.group, rec.compact
             list[#list + 1] = holder
         end
     end

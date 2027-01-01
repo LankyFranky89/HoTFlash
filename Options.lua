@@ -27,7 +27,7 @@ function ns.MakeOptions()
     tick("glow", "Show Glow", "The green edge around the frame. Untick it to only use the HoT icons.", ns.Rebuild)
     slider("seconds", "Start Pulsing At", 3, 12, " sec", "The glow is steady until this many seconds are left. Then it pulses, faster and faster.")
     slider("size", "Glow Size", 4, 14, "", "How far the glow reaches in from the edge of the frame.")
-    tick("icons", "Show HoT Icons", "Shows an icon for each of your HoTs in the bottom right corner of the frame, with the seconds left above it.", ns.Rebuild)
+    tick("icons", "Show HoT Icons", "Shows an icon for each of your HoTs in the bottom right corner of the frame, with the seconds left above it. On Blizzard's raid-style frames, which have their own icons, only the seconds are shown.", ns.Rebuild)
     slider("iconSize", "HoT Icon Size", 12, 30, "", "Icons on raid frames are a bit smaller than this.")
     layout:AddInitializer(CreateSettingsButtonInitializer("Example", "Test the Glow", ns.Test,
         "Shows the glow with a made-up HoT on the frames you can see now. Also: /hf test", true))

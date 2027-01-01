@@ -29,7 +29,7 @@ local function add(holder, box, group, i)
             p.hots[2] = { HOTS[other][1], HOTS[other][2], 4 + i % 3, (i * 11.9) % 25 }
         end
     end
-    if ns.db.icons then
+    if ns.db.icons and not holder.compact then -- Blizzard's raid-style frames have their own icons
         local size = ns.IconSize(group)
         for n = 1, #p.hots do
             local f = CreateFrame("Frame", nil, holder)

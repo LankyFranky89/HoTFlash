@@ -2,7 +2,7 @@
 ## Title: HoT Flash
 ## Notes: Shows your heals over time on unit frames: an icon with the seconds left, and a green glow that pulses before it runs out. /hotflash
 ## Author: Frank
-## Version: 1.2.0
+## Version: 1.2.1
 ## IconTexture: Interface\Icons\Spell_Nature_Rejuvenation
 ## SavedVariables: HoTFlashDB
 ## OptionalDeps: FrankensteinUI, NuPerl, Trinity
